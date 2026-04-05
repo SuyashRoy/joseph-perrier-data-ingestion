@@ -42,8 +42,51 @@ with tab_winery:
             st.metric("Country", w.get("country", "N/A"))
             if w.get("appellation"):
                 st.metric("Appellation", w["appellation"])
+            if w.get("vineyard_hectares"):
+                st.metric("Vineyard", f"{w['vineyard_hectares']:.0f} ha")
             if w.get("website_url"):
                 st.markdown(f"[Website]({w['website_url']})")
+
+        #### Vineyard & Terroir
+        if w.get("terroir_description") or w.get("vineyard_villages_json"):
+            st.subheader("Vineyard & Terroir")
+            v_col1, v_col2 = st.columns(2)
+            with v_col1:
+                if w.get("terroir_description"):
+                    st.write(w["terroir_description"])
+                if w.get("vineyard_villages_json"):
+                    try:
+                        villages = json.loads(w["vineyard_villages_json"])
+                        if villages:
+                            st.markdown(f"**Villages:** {', '.join(villages)}")
+                    except (json.JSONDecodeError, TypeError):
+                        pass
+            with v_col2:
+                if w.get("winery_grape_varieties_json"):
+                    try:
+                        grapes = json.loads(w["winery_grape_varieties_json"])
+                        if grapes:
+                            st.markdown("**Grape Varieties:**")
+                            for g in grapes:
+                                name = g["name"] if isinstance(g, dict) else g
+                                gtype = g.get("type", "") if isinstance(g, dict) else ""
+                                label = f"- {name}" + (f" *({gtype})*" if gtype else "")
+                                st.markdown(label)
+                    except (json.JSONDecodeError, TypeError):
+                        pass
+                if w.get("certifications_json"):
+                    try:
+                        certs = json.loads(w["certifications_json"])
+                        if certs:
+                            st.markdown("**Certifications:**")
+                            for c in certs:
+                                st.markdown(f"- {c}")
+                    except (json.JSONDecodeError, TypeError):
+                        pass
+
+        if w.get("sustainability_notes"):
+            st.subheader("Sustainability")
+            st.write(w["sustainability_notes"])
 
         #### Adding Winery Images
         media_df = load_table("media")

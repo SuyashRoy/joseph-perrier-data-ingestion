@@ -340,6 +340,98 @@ def parse_winery_page(html: str, url: str) -> dict:
     return data
 
 
+def parse_vineyard_page(html: str, url: str) -> dict:
+    soup = _soup(html)
+    data = {
+        "vineyard_hectares": None,
+        "vineyard_villages": [],
+        "grape_varieties": [],
+        "certifications": [],
+        "sustainability_notes": "",
+        "terroir_description": "",
+        "images": [],
+        "source_url": url,
+    }
+
+    # Include meta description content for cert detection (HVE3/VDC live there)
+    page_text = soup.get_text(" ", strip=True)
+    meta_desc = soup.find("meta", attrs={"name": "description"})
+    if meta_desc and meta_desc.get("content"):
+        page_text = meta_desc["content"] + " " + page_text
+    og_desc = soup.find("meta", property="og:description")
+    if og_desc and og_desc.get("content"):
+        page_text = og_desc["content"] + " " + page_text
+
+    paragraphs = []
+    for p in soup.find_all("p"):
+        t = _text(p)
+        if len(t) > 30 and not any(skip in t.lower() for skip in
+                                    ["alcohol", "cookie", "javascript", "politique",
+                                     "mineur", "santé publique", "modération"]):
+            paragraphs.append(t)
+
+    ### Hectares
+    ha_match = re.search(r"(\d+)\s*ha\b", page_text, re.I)
+    if ha_match:
+        data["vineyard_hectares"] = float(ha_match.group(1))
+
+    ### Villages — extract from the paragraph mentioning hectares/vignes
+    for p in paragraphs:
+        if "ha " in p.lower() or "vignes" in p.lower() or "hectar" in p.lower():
+            village_match = re.search(r"\(([A-ZÀ-Ý][a-zà-ÿ]+(?:[\s,]+(?:et\s+)?[A-ZÀ-Ý]?[a-zà-ÿ]+)*)\)", p)
+            if village_match:
+                raw = village_match.group(1)
+                # Split on commas and " et " (French "and")
+                parts = re.split(r",\s*|\s+et\s+", raw)
+                data["vineyard_villages"] = [v.strip() for v in parts if v.strip()]
+            break
+
+    ### Grape varieties
+    known_main = ["Chardonnay", "Pinot Noir", "Meunier", "Pinot Meunier"]
+    known_heritage = ["Arbane", "Petit Meslier", "Pinot Blanc", "Pinot Gris"]
+    all_known = known_main + known_heritage
+    for grape in all_known:
+        if grape.lower() in page_text.lower():
+            entry = {"name": grape, "type": "heritage" if grape in known_heritage else "primary"}
+            data["grape_varieties"].append(entry)
+
+    ### Certifications — search across page_text (includes meta description)
+    cert_patterns = [
+        (r"HVE\s*3", "HVE3 (High Environmental Value)"),
+        (r"VDC\b|Viticulture\s+Durable\s+en\s+Champagne", "VDC (Sustainable Viticulture in Champagne)"),
+        (r"ISO\s*22000", "ISO 22000 (Food Safety)"),
+        (r"(?:certification\s+)?vegan\b", "Vegan"),
+    ]
+    for pattern, label in cert_patterns:
+        if re.search(pattern, page_text, re.I):
+            data["certifications"].append(label)
+
+    ### Sustainability notes — paragraph about sustainable practices
+    for p in paragraphs:
+        low = p.lower()
+        if any(kw in low for kw in ["durable", "sustainable", "environnement",
+                                     "biodiversit", "enherbement", "grassing"]):
+            if len(p) > len(data["sustainability_notes"]):
+                data["sustainability_notes"] = p
+
+    ### Terroir description — opening paragraph about the vineyard soul/philosophy
+    #   Exclude the sustainability paragraph to avoid duplication
+    for p in paragraphs:
+        if p == data["sustainability_notes"]:
+            continue
+        low = p.lower()
+        if any(kw in low for kw in ["vignoble", "terroir", "vineyard",
+                                     "savoir-faire", "raisins", "grapes",
+                                     "âme", "soul", "inspiration"]):
+            if len(p) > len(data["terroir_description"]):
+                data["terroir_description"] = p
+
+    ### Images
+    data["images"] = _extract_images(soup, url)
+
+    return data
+
+
 def parse_shop_page(html: str, url: str) -> list[dict]:
     """
     Parse the e-shop/shop page for product prices and bottle sizes.

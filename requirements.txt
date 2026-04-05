@@ -4,3 +4,4 @@ requests
 playwright
 streamlit
 lxml
+deep-translator

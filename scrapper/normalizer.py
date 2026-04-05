@@ -1,5 +1,12 @@
+import logging
 import re
 from urllib.parse import urlparse, urlunparse
+
+from deep_translator import GoogleTranslator
+
+log = logging.getLogger(__name__)
+
+_translator = GoogleTranslator(source="fr", target="en")
 
 STRIP_PATTERNS = [
     re.compile(r"ALCOHOL ABUSE IS DANGEROUS.*?MODERATION\.?", re.IGNORECASE | re.DOTALL),
@@ -32,6 +39,39 @@ def normalize_text(text: str) -> str:
         text = pattern.sub("", text)
     text = re.sub(r"\s+", " ", text).strip()
     return text
+
+
+def translate_text(text: str) -> str:
+    if not text or len(text.strip()) < 3:
+        return text
+    try:
+        # Google Translate has a 5000 char limit per request
+        if len(text) > 4500:
+            chunks = []
+            sentences = re.split(r"(?<=[.!?])\s+", text)
+            current = ""
+            for s in sentences:
+                if len(current) + len(s) + 1 > 4500:
+                    if current:
+                        chunks.append(_translator.translate(current))
+                    current = s
+                else:
+                    current = (current + " " + s).strip()
+            if current:
+                chunks.append(_translator.translate(current))
+            return " ".join(chunks)
+        return _translator.translate(text)
+    except Exception as e:
+        log.warning("Translation failed for text (len=%d): %s", len(text), e)
+        return text
+
+
+def translate_dict_fields(data: dict, fields: list[str]) -> dict:
+    for field in fields:
+        val = data.get(field, "")
+        if val and isinstance(val, str) and val.strip():
+            data[field] = translate_text(val)
+    return data
 
 
 def deduplicate_products(products: list[dict]) -> list[dict]:
@@ -139,6 +179,7 @@ def normalize_product(data: dict) -> dict:
     data["reserve_wine_pct"] = normalize_text(data.get("reserve_wine_pct", ""))
     data["aging_duration"] = normalize_text(data.get("aging_duration", ""))
 
+    # Infer category/collection BEFORE translation (uses French names + URL slugs)
     name = data.get("name", "")
     url = data.get("source_url", "")
 
@@ -150,5 +191,11 @@ def normalize_product(data: dict) -> dict:
         data["vintage"] = extract_vintage_year(name)
     if data.get("source_url"):
         data["source_url"] = normalize_url(data["source_url"])
+
+    # Translate French text fields to English (skip name — product names are proper nouns)
+    translate_dict_fields(data, [
+        "description", "tasting_eye", "tasting_nose", "tasting_palate",
+        "food_pairing", "blend", "dosage", "reserve_wine_pct", "aging_duration",
+    ])
 
     return data

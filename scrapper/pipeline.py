@@ -6,8 +6,8 @@ from db import Session, init_db
 from schema import Winery, ProductCuvee, Media, SourcePage
 from scrapper.discovery import discover_urls
 from scrapper.fetcher import fetch, close_browser
-from scrapper.parser import parse_product_page, parse_winery_page, parse_shop_page
-from scrapper.normalizer import normalize_product, normalize_text, normalize_url, deduplicate_products
+from scrapper.parser import parse_product_page, parse_winery_page, parse_vineyard_page, parse_shop_page
+from scrapper.normalizer import normalize_product, normalize_text, normalize_url, deduplicate_products, translate_text
 
 import config
 
@@ -35,12 +35,36 @@ def _upsert_winery(session) -> Winery:
 def _update_winery(session, winery: Winery, data: dict):
     """Update winery fields from parsed data if we have better data."""
     if data.get("description") and (not winery.description or len(data["description"]) > len(winery.description)):
-        winery.description = normalize_text(data["description"])
+        cleaned = normalize_text(data["description"])
+        winery.description = translate_text(cleaned)
     if data.get("founded_year") and not winery.founded_year:
         winery.founded_year = data["founded_year"]
     if data.get("appellation") and not winery.appellation:
         winery.appellation = data["appellation"]
     winery.updated_at = datetime.now(timezone.utc)
+
+
+def _update_winery_vineyard(session, winery: Winery, data: dict):
+    if data.get("vineyard_hectares") and not winery.vineyard_hectares:
+        winery.vineyard_hectares = data["vineyard_hectares"]
+    if data.get("vineyard_villages") and not winery.vineyard_villages_json:
+        winery.vineyard_villages_json = json.dumps(data["vineyard_villages"])
+    if data.get("grape_varieties") and not winery.winery_grape_varieties_json:
+        winery.winery_grape_varieties_json = json.dumps(data["grape_varieties"])
+    if data.get("certifications") and not winery.certifications_json:
+        winery.certifications_json = json.dumps(data["certifications"])
+    if data.get("sustainability_notes") and (not winery.sustainability_notes or
+            len(data["sustainability_notes"]) > len(winery.sustainability_notes)):
+        winery.sustainability_notes = translate_text(normalize_text(data["sustainability_notes"]))
+    if data.get("terroir_description") and (not winery.terroir_description or
+            len(data["terroir_description"]) > len(winery.terroir_description)):
+        winery.terroir_description = translate_text(normalize_text(data["terroir_description"]))
+    winery.updated_at = datetime.now(timezone.utc)
+    log.info("Updated winery vineyard data: %.0f ha, %d villages, %d grape varieties, %d certifications",
+             winery.vineyard_hectares or 0,
+             len(data.get("vineyard_villages", [])),
+             len(data.get("grape_varieties", [])),
+             len(data.get("certifications", [])))
 
 
 def _upsert_product(session, winery_id: int, data: dict) -> ProductCuvee | None:
@@ -236,6 +260,12 @@ def run_pipeline(discover_only: bool = False):
                                       data.get("images", []), data.get("videos", []), url)
 
                 elif page_type in ("home", "about"):
+                    # Vignoble page gets special vineyard parsing
+                    if "/vignoble" in url:
+                        vdata = parse_vineyard_page(html, url)
+                        _update_winery_vineyard(session, winery, vdata)
+                        _upsert_media(session, "winery", winery.id,
+                                      vdata.get("images", []), [], url)
                     data = parse_winery_page(html, url)
                     _update_winery(session, winery, data)
                     _upsert_media(session, "winery", winery.id,
@@ -255,7 +285,7 @@ def run_pipeline(discover_only: bool = False):
         media_count = session.query(Media).count()
         page_count = session.query(SourcePage).count()
         log.info("=== Pipeline complete ===")
-        log.info("  Winery: %s (founded %s)", winery.name, winery.founded_year)
+        log.info("  Winery: %s (founded %s, %.0f ha)", winery.name, winery.founded_year, winery.vineyard_hectares or 0)
         log.info("  Products: %d", product_count)
         log.info("  Media: %d", media_count)
         log.info("  Source pages: %d", page_count)
