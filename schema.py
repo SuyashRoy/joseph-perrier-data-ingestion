@@ -1,62 +1,121 @@
 from sqlalchemy import (
     Column,
     Integer,
+    Float,
+    Boolean,
     String,
     Text,
     DateTime,
-    func
+    ForeignKey,
+    CheckConstraint,
+    func,
 )
-from sqlalchemy.orm import declarative_base # type: ignore
+from sqlalchemy.orm import declarative_base, relationship
 
 Base = declarative_base()
 
+
 class Winery(Base):
     __tablename__ = "winery"
-    id = Column(Integer, primary_key=True, index=True)
-    name = Column(String(255), nullable=False, index=True)
-    slug = Column(String(255), unique=True, nullable=True)
-    description = Column(Text, nullable=True)
-    founded_year = Column(Integer, nullable=True)
-    country = Column(String(100), nullable=True)
-    region = Column(String(100), nullable=True)
-    appellation = Column(String(100), nullable=True)
-    website_url = Column(String(500), nullable=True)
-    source_url = Column(String(500), nullable=False, unique=True)
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
-    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+
+    id = Column(Integer, primary_key=True)
+    name = Column(Text, nullable=False)
+    slug = Column(Text, unique=True)
+    description = Column(Text)
+    founded_year = Column(Integer)
+    country = Column(Text)
+    region = Column(Text)
+    appellation = Column(Text)
+    website_url = Column(Text)
+    source_url = Column(Text)
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+    products = relationship("ProductCuvee", back_populates="winery")
 
     def __repr__(self):
         return f"<Winery(id={self.id}, name='{self.name}')>"
 
-# class ProductRecord(BaseModel):
-#     winery_name: str
-#     name: str
-#     subtitle: Optional[str] = None
-#     collection: Optional[str] = None
-#     category: Optional[str] = None
-#     vintage: Optional[int] = None
-#     is_vintage: Optional[bool] = None
-#     blend: Optional[str] = None
-#     dosage: Optional[str] = None
-#     grape_varieties: Optional[str] = None
-#     reserve_wine_pct: Optional[str] = None
-#     aging_duration: Optional[str] = None
-#     alcohol_pct: Optional[float] = None
-#     description: Optional[str] = None
-#     tasting_eyes: Optional[str] = None
-#     tasting_nose: Optional[str] = None
-#     tasting_palate: Optional[str] = None
-#     food_pairing: Optional[str] = None
-#     awards_json: Optional[str] = None
-#     price: Optional[float] = None
-#     bottle_size_json: Optional[int] = None
-#     source_url: str
-#     created_at: str
-#     updated_at: str
 
-# class MediaRecord(BaseModel):
-#     entity_type: Literal["winery", "product"]
-#     entity_name: str
-#     media_type: Literal["image", "video"]
-#     url: str
-#     source_page_url: str
+class ProductCuvee(Base):
+    __tablename__ = "product_cuvee"
+
+    id = Column(Integer, primary_key=True)
+    winery_id = Column(Integer, ForeignKey("winery.id"), nullable=False)
+    name = Column(Text, nullable=False)
+    subtitle = Column(Text)
+    collection = Column(Text)
+    category = Column(Text)
+    vintage = Column(Integer)
+    is_vintage = Column(Boolean, default=False)
+    blend = Column(Text)
+    dosage = Column(Text)
+    grape_varieties = Column(Text)
+    reserve_wine_pct = Column(Text)
+    aging_duration = Column(Text)
+    alcohol_pct = Column(Float)
+    description = Column(Text)
+    tasting_eye = Column(Text)
+    tasting_nose = Column(Text)
+    tasting_palate = Column(Text)
+    food_pairing = Column(Text)
+    awards_json = Column(Text)
+    price_eur = Column(Float)
+    bottle_sizes_json = Column(Text)
+    source_url = Column(Text)
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+    winery = relationship("Winery", back_populates="products")
+
+    def __repr__(self):
+        return f"<ProductCuvee(id={self.id}, name='{self.name}')>"
+
+
+class Media(Base):
+    __tablename__ = "media"
+
+    id = Column(Integer, primary_key=True)
+    entity_type = Column(
+        Text,
+        CheckConstraint("entity_type IN ('winery', 'product')"),
+        nullable=False,
+    )
+    entity_id = Column(Integer, nullable=False)
+    media_type = Column(
+        Text,
+        CheckConstraint("media_type IN ('image', 'video')"),
+        nullable=False,
+    )
+    url = Column(Text, nullable=False)
+    alt_text = Column(Text)
+    caption = Column(Text)
+    source_page_url = Column(Text)
+    sort_order = Column(Integer, default=0)
+    width = Column(Integer)
+    height = Column(Integer)
+    created_at = Column(DateTime, server_default=func.now())
+
+    def __repr__(self):
+        return f"<Media(id={self.id}, type='{self.media_type}', entity='{self.entity_type}:{self.entity_id}')>"
+
+
+class SourcePage(Base):
+    __tablename__ = "source_page"
+
+    id = Column(Integer, primary_key=True)
+    url = Column(Text, unique=True, nullable=False)
+    page_type = Column(
+        Text,
+        CheckConstraint(
+            "page_type IN ('home','about','collection','product','blog','visit','shop','other')"
+        ),
+    )
+    title = Column(Text)
+    status_code = Column(Integer)
+    fetched_at = Column(DateTime)
+    raw_html_path = Column(Text)
+    content_hash = Column(Text)
+
+    def __repr__(self):
+        return f"<SourcePage(id={self.id}, url='{self.url}', type='{self.page_type}')>"

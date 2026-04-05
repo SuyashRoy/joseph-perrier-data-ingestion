@@ -1,5 +1,4 @@
 BASE_URL = "https://www.josephperrier.com"
-ENGLISH_PREFIX = "/en/"
 DB_PATH = "data/joseph_perrier.db"
 RAW_HTML_DIR = "data/raw_html"
 REQUEST_DELAY = 1.5
