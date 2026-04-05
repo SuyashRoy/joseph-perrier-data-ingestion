@@ -1,0 +1,6 @@
+sqlalchemy
+beautifulsoup4
+requests
+playwright
+streamlit
+lxml
